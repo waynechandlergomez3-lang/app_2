@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "PMS-MobileApp",
+    "slug": "PMS-MobileApp",
+    "version": "1.0.0",
+    "runtimeVersion": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/bulsu-logo.png",
+    "scheme": "pmsmobileapp",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "android": {
+      "supportsTablet": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/bulsu-logo.png",
+        "backgroundColor": "#ffffff"
+      },
+      "edgeToEdgeEnabled": true,
+      "package": "com.wayne081.PMSMobileApp"
+    },
+    "ios": {
+      "bundleIdentifier": "com.wayne081.PMSMobileApp",
+      "supportsTablet": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./assets/images/bulsu-logo.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/bulsu-logo.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
+        }
+      ]
+      
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "e54dac73-fc3a-4d52-b130-dcea942da49a"
+      }
+    }
+  }
+}
