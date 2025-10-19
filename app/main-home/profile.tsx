@@ -94,9 +94,19 @@ const Profile = () => {
 
             {/* Input Fields */}
             <View style={{ marginTop: 32 }}>
+              <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>ID</Text>
               <TextInput style={inputStyle} value={primaryIdValue} editable={false} />
+
+              <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Email</Text>
+              <TextInput style={inputStyle} value={userObj?.email || user?.email || ''} editable={false} />
+
+              <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Contact No.</Text>
               <TextInput style={inputStyle} value={ud?.contact_number || userObj?.contact_number || user?.contact_number || ''} editable={false} />
+
+              <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Department</Text>
               <TextInput style={inputStyle} value={ud?.department || ''} editable={false} />
+
+              <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Vehicle Type</Text>
               <TextInput style={inputStyle} value={vehicle?.vehicle_type || ud?.vehicle_type || ''} editable={false} />
             </View>
 

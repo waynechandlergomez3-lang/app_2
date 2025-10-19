@@ -1,7 +1,7 @@
 import Checkbox from 'expo-checkbox';
-import { ChevronLeft } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import HomeHeader from '../../components/HomeHeader';
 import { useRouter } from 'expo-router';
 import { apiFetch } from '../_lib/api';
 
@@ -65,12 +65,7 @@ export default function FeedbackForm() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <ChevronLeft size={28} color="#000" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Feedback</Text>
-      </View>
+          <HomeHeader title="Feedback" />
 
       {/* Full Name */}
       <Text style={styles.label}>Full Name *</Text>
@@ -138,6 +133,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 24,

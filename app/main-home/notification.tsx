@@ -1,5 +1,5 @@
 import { Bell } from 'lucide-react-native';
-import { ScrollView, StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Alert, Modal, Pressable } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
 import { apiFetch } from '../_lib/api';
@@ -40,6 +40,14 @@ export default function Notification() {
   const handlePress = async (n: any) => {
     // mark notification read locally and on server
     markRead(n.id).catch(() => {});
+
+    // If this is an incident_reported notification, open the incident modal immediately.
+    if ((n.data && n.data.type === 'incident_reported') || n.type === 'incident_reported' || (n.payload && n.payload.type === 'incident_reported')) {
+      const payload = (n.data && typeof n.data === 'object') ? n.data : (n.payload && typeof n.payload === 'object') ? n.payload : {};
+      setModalPayload({ id: n.id, incidentId: payload.incident_id, message: payload.message, reportCount: payload.report_count, adminUserId: payload.admin_user_id, raw: n });
+      setModalVisible(true);
+      return;
+    }
 
     // If notification payload contains layout and slot info, navigate to layout and highlight
     try {
@@ -102,6 +110,29 @@ export default function Notification() {
     Alert.alert(n.type || 'Notification', n.message || JSON.stringify(n));
   };
 
+  const [modalVisible, setModalVisible] = React.useState(false);
+  const [modalPayload, setModalPayload] = React.useState<any>(null);
+
+  const openChatWithAdmin = async (adminUserId?: number) => {
+    try {
+      // Create or open a conversation with the admin
+      const body = { user_ids: [adminUserId] };
+      const res = await apiFetch('/api/conversations', { method: 'POST', body: JSON.stringify(body) });
+      const conv = res?.data || res;
+      if (conv && conv.id) {
+        setModalVisible(false);
+        // navigate to conversation screen
+        router.push({ pathname: `/main-home/chat/${conv.id}` } as any);
+      } else if (conv && conv.data && conv.data.id) {
+        setModalVisible(false);
+        router.push({ pathname: `/main-home/chat/${conv.data.id}` } as any);
+      }
+    } catch (e) {
+      console.error('Failed to start chat with admin', e);
+      Alert.alert('Error', 'Failed to open chat with admin');
+    }
+  };
+
   if (loading) return <View style={{flex:1,justifyContent:'center',alignItems:'center'}}><ActivityIndicator size="large" /></View>;
 
   return (
@@ -141,6 +172,21 @@ export default function Notification() {
           );
         })}
       </ScrollView>
+      {/* Incident modal */}
+      <Modal visible={modalVisible} animationType="slide" transparent={true} onRequestClose={() => setModalVisible(false)}>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.4)' }}>
+          <View style={{ width: '90%', backgroundColor: '#fff', borderRadius: 8, padding: 16 }}>
+            <Text style={{ fontSize: 18, fontWeight: '700' }}>Incident Report</Text>
+            <Text style={{ marginTop: 8 }}>{modalPayload?.message || 'You were mentioned in an incident.'}</Text>
+            <Text style={{ marginTop: 8, color: '#666' }}>Reports mentioning you: {modalPayload?.reportCount ?? 'N/A'}</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12, gap: 8 }}>
+              <Pressable onPress={() => setModalVisible(false)} style={{ padding: 8 }}><Text>Close</Text></Pressable>
+              <Pressable onPress={() => openChatWithAdmin(modalPayload?.adminUserId)} style={{ padding: 8 }}><Text style={{ color: '#D32F2F' }}>Chat with Admin</Text></Pressable>
+              <Pressable onPress={() => { setModalVisible(false); router.push({ pathname: '/available_parking/[id]', params: { id: String(modalPayload?.incidentId) } } as any); }} style={{ padding: 8 }}><Text>View Report</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

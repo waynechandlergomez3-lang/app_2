@@ -81,7 +81,7 @@ export default function RootLayout() {
         <Stack.Screen name="main-home" />
         <Stack.Screen name="guard" />
         <Stack.Screen name="available_parking/[id]" />
-        <Stack.Screen name="components/[Hamburger-menu]" />
+  {/* Removed invalid route reference to components/[Hamburger-menu] - components are not registered as stack screens here */}
         <Stack.Screen name="log-in module/index" />
         <Stack.Screen name="log-in module/login" />
         <Stack.Screen name="log-in module/signup" />

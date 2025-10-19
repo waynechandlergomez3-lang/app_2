@@ -1,16 +1,10 @@
-import { ChevronLeft } from 'lucide-react-native';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import HomeHeader from '../../components/HomeHeader';
 
 export default function PrivacyPolicy() {
   return (
     <View style={styles.wrapper}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity>
-          <ChevronLeft size={28} color="#fff" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Privacy & Policy</Text>
-      </View>
+          <HomeHeader title="Privacy & Policy" />
 
       {/* Scrollable Content */}
       <ScrollView contentContainerStyle={styles.content}>
@@ -55,6 +49,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   header: {
+    backgroundColor: '#C34C4D',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  headerRow: {
     backgroundColor: '#C34C4D',
     flexDirection: 'row',
     alignItems: 'center',

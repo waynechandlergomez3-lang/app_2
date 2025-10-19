@@ -301,7 +301,7 @@ const ParkingAssignmentPage = () => {
   const canvasTransform: any[] = [{ translateX: pan.x }, { translateY: pan.y }, { scale: Animated.multiply(scale, fitScaleAnim) }];
 
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#fcfcfcff' }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#ffffffff' }}>
       {/* Header bar for title and actions */}
       <View style={styles.headerBar} accessibilityRole="header">
         <Text style={styles.headerTitleText} numberOfLines={1}>{layout?.name || 'Parking Layout'}</Text>
@@ -320,9 +320,8 @@ const ParkingAssignmentPage = () => {
           <Animated.View style={{ flex: 1 }}>
             <PanGestureHandler onGestureEvent={onPanEvent} onHandlerStateChange={onPanStateChange} minPointers={1} maxPointers={2}>
               <Animated.View style={{ flex: 1 }}>
-                <ScrollView horizontal contentContainerStyle={{ padding: 0, flex: 1, justifyContent: 'center', alignItems: 'center' }} scrollEnabled={false} style={{ flex: 1 }}>
-                  <View style={styles.layoutContainer}>
-                    <Animated.View style={{ width: canvasSize.w, height: canvasSize.h, backgroundColor: 'transparent', transform: [{ translateX: pan.x }, { translateY: pan.y }, { scale: Animated.multiply(scale, fitScaleAnim) }] }}>
+                <ScrollView horizontal contentContainerStyle={{ padding: 0, flex: 1 }} scrollEnabled={false} style={{ flex: 1 }}>
+                  <Animated.View style={{ width: canvasSize.w, height: canvasSize.h, backgroundColor: '#f8fafc', transform: [{ translateX: pan.x }, { translateY: pan.y }, { scale: Animated.multiply(scale, fitScaleAnim) }] }}>
                     {bgImage ? (
                       <ImageBackground source={{ uri: bgImage }} style={{ width: canvasSize.w, height: canvasSize.h }} resizeMode="contain">
                         {/* render lines */}
@@ -451,8 +450,6 @@ const ParkingAssignmentPage = () => {
                       </View>
                     )}
                   </Animated.View>
-                  {/* Close layoutContainer View here */}
-                  </View>
                 </ScrollView>
               </Animated.View>
             </PanGestureHandler>
@@ -717,23 +714,7 @@ const styles = StyleSheet.create({
     elevation: 12
   },
   legendSwatch: { width: 16, height: 12, borderRadius: 2, marginRight: 6 },
-  legendText: { fontSize: 12, color: '#111', marginRight: 8 },
-  layoutContainer: {
-    backgroundColor: '#fff',
-    width: 1024,
-    height: 768,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 8,
-    marginVertical: 24,
-    marginHorizontal: 24,
-    alignSelf: 'center',
-    overflow: 'hidden',
-  }
+  legendText: { fontSize: 12, color: '#111', marginRight: 8 }
 });
 
 export default ParkingAssignmentPage;

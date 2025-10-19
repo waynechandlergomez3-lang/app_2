@@ -2,6 +2,7 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import HamburgerMenu from '@/components/Hamburger-menu';
+import HeaderLeft from '@/components/HeaderLeft';
 
 export default function Layout() {
   const TabIcon = ({ name, color, size }: { name: string; color: string; size: number }) => (
@@ -12,7 +13,7 @@ export default function Layout() {
     <Tabs
       screenOptions={{
         headerShown: true,
-        headerLeft: () => <HamburgerMenu />,
+        headerLeft: () => <HeaderLeft />,
         headerTitleAlign: 'center',
         tabBarActiveTintColor: '#C34C4D',
         tabBarInactiveTintColor: '#A2A2A2',

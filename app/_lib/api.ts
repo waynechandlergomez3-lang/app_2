@@ -3,9 +3,27 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Prefer explicitly configured NEXT_PUBLIC_API_URL. When it's not set (Expo may not inject .env
-// at runtime), fall back to the hosted backend URL.
-const ENV_BASE = (process.env?.NEXT_PUBLIC_API_URL as string) || 'https://bulsupms.com';
+// Resolution order:
+// 1) NEXT_PUBLIC_BACKEND_URL (hosted backend) - if present, use it
+// 2) NEXT_PUBLIC_API_URL (local/dev override)
+// 3) fallback to a common LAN dev IP for local testing
+// The values may be provided as bare host:port or include an /api suffix; normalize them.
+function normalizeBase(v?: string) {
+  if (!v) return undefined;
+  let s = String(v).trim();
+  if (!/^https?:\/\//i.test(s)) {
+    s = 'http://' + s;
+  }
+  // strip any trailing /api or /api/
+  s = s.replace(/\/api\/?$/i, '');
+  // remove trailing slashes
+  s = s.replace(/\/+$/,'');
+  return s;
+}
+
+const HOSTED = normalizeBase(process.env?.NEXT_PUBLIC_BACKEND_URL as string | undefined);
+const CONFIGURED = normalizeBase(process.env?.NEXT_PUBLIC_API_URL as string | undefined);
+const ENV_BASE = HOSTED || CONFIGURED || 'https:bulsupms.com';
 
 // Map localhost to emulator-friendly host when running on Android emulators
 let API_BASE = ENV_BASE;

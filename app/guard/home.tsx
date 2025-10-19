@@ -59,6 +59,13 @@ export default function GuardHome() {
 
       <View style={{ position: 'absolute', right: 20, bottom: 24, flexDirection: 'row', gap: 12 }}>
         <TouchableOpacity
+          style={[styles.iconButton, { backgroundColor: '#10B981' }]}
+          onPress={() => router.push('/contacts')}
+          accessibilityLabel="Contacts"
+        >
+          <MaterialCommunityIcons name="account-multiple" size={24} color="#fff" />
+        </TouchableOpacity>
+        <TouchableOpacity
           style={styles.iconButton}
           onPress={() => router.push('/main-home/inbox')}
           accessibilityLabel="Inbox"

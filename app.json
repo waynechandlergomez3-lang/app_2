@@ -16,11 +16,22 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.wayne081.PMSMobileApp"
+      "package": "com.wayne081.PMSMobileApp",
+      "permissions": [
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO",
+        "WRITE_MEDIA_STORAGE"
+      ]
     },
     "ios": {
       "bundleIdentifier": "com.wayne081.PMSMobileApp",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSPhotoLibraryAddUsageDescription": "Allow saving QR image to your Photos",
+        "NSPhotoLibraryUsageDescription": "Allow access to your Photos to save QR images"
+      }
     },
     "web": {
       "bundler": "metro",

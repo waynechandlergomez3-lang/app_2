@@ -25,7 +25,8 @@
     "production": {
       "distribution": "internal",
       "env": {
-        "NEXT_PUBLIC_API_URL": "https://bulsupms.com"
+        "NEXT_PUBLIC_API_URL": "https://bulsupms.com",
+        "NEXT_PUBLIC_BACKEND_URL": "https://bulsupms.com"
       },
       "android": {
         "buildType": "apk"

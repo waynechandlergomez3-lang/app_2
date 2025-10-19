@@ -1,16 +1,10 @@
-import { ChevronLeft } from 'lucide-react-native';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import HomeHeader from '../../components/HomeHeader';
 
 export default function AboutUs() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity>
-          <ChevronLeft size={28} color="#000" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>About Us</Text>
-      </View>
+      <HomeHeader title="About Us" />
 
       {/* Description */}
       <Text style={styles.paragraph}>
@@ -34,6 +28,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 24,

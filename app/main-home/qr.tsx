@@ -1,5 +1,10 @@
 import React from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, ActivityIndicator, View, Alert } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, ActivityIndicator, View, Alert, Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system';
+// We import these at runtime where available to avoid build-time issues on web
+let MediaLibrary: typeof import('expo-media-library') | null = null;
+let Sharing: typeof import('expo-sharing') | null = null;
+let Clipboard: typeof import('expo-clipboard') | null = null;
 import { SvgXml } from 'react-native-svg';
 import { apiFetch, API_BASE } from '../_lib/api';
 import { useRouter } from 'expo-router';
@@ -10,6 +15,8 @@ export default function QRCodeScreen() {
 	const [qrUrl, setQrUrl] = React.useState<string | null>(null);
 	const [qrSvg, setQrSvg] = React.useState<string | null>(null);
 	const [username, setUsername] = React.useState<string | null>(null);
+	const [downloading, setDownloading] = React.useState(false);
+	const [downloadProgress, setDownloadProgress] = React.useState<number | null>(null);
 
 	React.useEffect(() => {
 		let mounted = true;
@@ -119,9 +126,89 @@ export default function QRCodeScreen() {
 
 			<TouchableOpacity
 				style={styles.downloadButton}
-				onPress={() => {
+				onPress={async () => {
 					if (!qrUrl) { Alert.alert('Download', 'No QR available'); return; }
-					Alert.alert('Download', 'QR download not implemented in-app yet.');
+					// Prevent concurrent downloads
+					if (downloading) return;
+					setDownloading(true);
+					setDownloadProgress(null);
+					try {
+						// Compose a local filename
+						const extMatch = qrUrl.match(/\.(svg|png|jpe?g|webp)(?:[?#]|$)/i);
+						const ext = extMatch ? extMatch[1].toLowerCase() : (qrSvg ? 'svg' : 'png');
+						const fileName = `pms-qr-${Date.now()}.${ext}`;
+						const cacheDir = FileSystem.cacheDirectory || FileSystem.documentDirectory || FileSystem.cacheDirectory;
+						const localPath = (cacheDir || FileSystem.cacheDirectory) + fileName;
+
+						// Download with progress
+						const downloadResumable = FileSystem.createDownloadResumable(
+							qrUrl,
+							localPath,
+							{},
+							(progress) => {
+								if (progress && progress.totalBytesExpectedToWrite > 0) {
+									const pct = Math.round((progress.totalBytesWritten / progress.totalBytesExpectedToWrite) * 100);
+									setDownloadProgress(pct);
+								}
+							}
+						);
+
+						const res = await downloadResumable.downloadAsync();
+						const uri = (res && (res as any).uri) || (res as any)?.localUri || null;
+						setDownloadProgress(100);
+
+						// Try to save to gallery (MediaLibrary) if available
+						let saved = false;
+						try {
+							// dynamic import so web builds without the package don't fail
+							if (!MediaLibrary) MediaLibrary = await import('expo-media-library').catch(() => null);
+							if (MediaLibrary) {
+								const perm = await MediaLibrary.requestPermissionsAsync();
+								if (perm.status === 'granted' && uri) {
+									const asset = await MediaLibrary.createAssetAsync(uri);
+									saved = !!asset;
+								}
+							}
+						} catch (e) {
+							console.warn('[QR] save to gallery failed', e);
+						}
+
+						if (saved) {
+							Alert.alert('Download', 'QR saved to your gallery.');
+						} else {
+							// Try sharing via native share dialog
+							// try share
+							if (!Sharing) Sharing = await import('expo-sharing').catch(() => null);
+							if (Sharing && (await Sharing.isAvailableAsync()) && uri) {
+								try {
+									await Sharing.shareAsync(uri);
+									setDownloading(false);
+									return;
+								} catch (e) {
+									console.warn('[QR] share failed', e);
+								}
+							}
+
+							// Last fallback: copy URL to clipboard (for web or when file ops fail)
+							try {
+								if (!Clipboard) Clipboard = await import('expo-clipboard').catch(() => null);
+								if (Clipboard) {
+									await Clipboard.setStringAsync(qrUrl);
+									Alert.alert('Download', 'Unable to save locally. The QR URL has been copied to your clipboard.');
+								} else {
+									Alert.alert('Download', 'Unable to save or share QR, and clipboard is unavailable.');
+								}
+							} catch (e) {
+								Alert.alert('Download', 'Unable to save or share QR.');
+							}
+						}
+					} catch (e:any) {
+						console.warn('[QR] download failed', e);
+						Alert.alert('Download', 'Download failed: ' + (e?.message ?? String(e)));
+					} finally {
+						setDownloading(false);
+						setDownloadProgress(null);
+					}
 				}}
 			>
 				<Text style={styles.downloadText}>DOWNLOAD</Text>

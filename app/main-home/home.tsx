@@ -82,7 +82,7 @@ export default function Home() {
     <View className="flex-1 bg-F5F4F4 relative items-center">
       {/* Debug banner to show the resolved role for the logged-in user */}
    
-      <View className="bg-[#D32F2F] w-full h-40 absolute top-10 left-0" />
+      <View className="bg-[#D32F2F] w-full h-40 absolute  left-0" />
      
 
       <Text className="text-white text-3xl font-bold absolute top-20 mt-15 pt-5">Available Parkings</Text>

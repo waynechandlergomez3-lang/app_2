@@ -103,7 +103,7 @@ export default function DetailsVehicle() {
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
           <Text className="text-2xl font-bold mt-8">Your information</Text>
           <View className="mt-2">
-            <Text className="text-sm text-gray-600">Step 2 of 5</Text>
+            <Text className="text-sm text-gray-600">Step 3 of 5</Text>
           </View>
           <View className="mt-6">
         <Text>First name</Text>

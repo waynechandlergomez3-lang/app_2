@@ -26,7 +26,7 @@ export default function BasicCredentials() {
           <TextInput defaultValue={s.password} onChangeText={(t) => setSignup({ password: t })} secureTextEntry style={{ borderWidth: 1, borderColor: '#E5E7EB', padding: 8, borderRadius: 8, marginTop: 8 }} />
         </Card>
 
-        <PrimaryButton title="Next" onPress={() => router.push({ pathname: '/login/DetailsVehicle' } as any)} />
+  <PrimaryButton title="Next" onPress={() => router.push({ pathname: '/login/UploadIdFace' } as any)} />
       </View>
     </SafeAreaView>
   );

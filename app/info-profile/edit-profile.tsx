@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 import React from 'react';
 import { apiFetch } from '../_lib/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DeviceEventEmitter } from 'react-native';
 import { useRouter } from 'expo-router';
 
 const EditProfile = () => {
@@ -20,6 +22,8 @@ const EditProfile = () => {
   // Form state
   const [firstName, setFirstName] = React.useState('');
   const [lastName, setLastName] = React.useState('');
+  const [fullName, setFullName] = React.useState('');
+  const [email, setEmail] = React.useState('');
   const [studentNo, setStudentNo] = React.useState('');
   const [contact, setContact] = React.useState('');
   const [department, setDepartment] = React.useState('');
@@ -37,10 +41,17 @@ const EditProfile = () => {
         const userObj = payload?.user ? payload.user : payload;
         const ud = userObj?.userDetail || userObj?.user_detail || userObj?.user_details || userObj?.userDetails || {};
 
-        setFirstName(ud?.firstname || '');
-        setLastName(ud?.lastname || '');
+  // Populate name fields from multiple possible shapes
+  const inferredFirst = ud?.firstname || ud?.first_name || payload?.first_name || userObj?.name?.split?.(' ')?.[0] || payload?.name?.split?.(' ')?.[0] || '';
+  const inferredLast = ud?.lastname || ud?.last_name || payload?.last_name || (userObj?.name ? userObj.name.split(' ').slice(1).join(' ') : '') || (payload?.name ? payload.name.split(' ').slice(1).join(' ') : '') || '';
+  const inferredFull = payload?.name || userObj?.name || `${inferredFirst} ${inferredLast}`.trim();
+
+  setFirstName(inferredFirst);
+  setLastName(inferredLast);
+  setFullName(inferredFull || '');
         setStudentNo(ud?.student_no || ud?.id_number || '');
-        setContact(ud?.contact_number || userObj?.contact_number || '');
+          setContact(ud?.contact_number || userObj?.contact_number || '');
+          setEmail(userObj?.email || payload?.email || '');
         setDepartment(ud?.department || '');
         const vehicle = userObj?.vehicles?.[0] || userObj?.vehicles || [];
         setVehicleType(vehicle?.vehicle_type || ud?.vehicle_type || '');
@@ -57,17 +68,48 @@ const EditProfile = () => {
   const onSave = async () => {
     setSaving(true);
     try {
+      // Basic client-side validation: ensure we send at least one form of the name
+      if (!firstName && !lastName && !fullName) {
+        Alert.alert('Validation', 'Name is required');
+        setSaving(false);
+        return;
+      }
+
+      // Basic email validation (keep it light; server enforces uniqueness/format)
+      if (!email || !String(email).includes('@')) {
+        Alert.alert('Validation', 'Please enter a valid email address');
+        setSaving(false);
+        return;
+      }
+
       const body: any = {
-        firstname: firstName,
-        lastname: lastName,
-        student_no: studentNo,
-        contact_number: contact,
-        department,
+        // include multiple name variants to satisfy different backend expectations
+        firstname: firstName || undefined,
+        lastname: lastName || undefined,
+        first_name: firstName || undefined,
+        last_name: lastName || undefined,
+        name: fullName || ((firstName || '') + (lastName ? ' ' + lastName : '')) || undefined,
+        email: email || undefined,
+        student_no: studentNo || undefined,
+        id_number: studentNo || undefined,
+        contact_number: contact || undefined,
+        contact: contact || undefined,
+        department: department || undefined,
       };
       // Optional vehicle payload handled by separate endpoint in many backends; include minimal plate
       if (plateNo) body.plate_number = plateNo;
 
       await apiFetch('/api/settings/profile', { method: 'PUT', body: JSON.stringify(body) });
+      // Persist updated profile locally so other UI (hamburger menu) can pick it up
+      try {
+        const updated = await apiFetch('/api/settings/profile');
+        await AsyncStorage.setItem('user_profile', JSON.stringify(updated));
+        // notify other parts of the app that profile changed
+        try { DeviceEventEmitter.emit('ProfileUpdated'); } catch (e) { /* ignore */ }
+      } catch (e) {
+        // non-fatal
+        console.warn('Failed to refresh local profile cache after save', e);
+      }
       Alert.alert('Profile', 'Profile saved');
       router.back();
     } catch (err:any) {
@@ -108,12 +150,31 @@ const EditProfile = () => {
 
           {/* Input Fields */}
           <View>
-            <TextInput placeholder="First Name" placeholderTextColor="#999" style={inputStyle} value={firstName} onChangeText={setFirstName} />
-            <TextInput placeholder="Last Name" placeholderTextColor="#999" style={inputStyle} value={lastName} onChangeText={setLastName} />
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Full Name</Text>
+            <TextInput placeholder="Full Name" placeholderTextColor="#999" style={inputStyle} value={fullName} onChangeText={setFullName} />
+
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>First Name (optional)</Text>
+            <TextInput placeholder="First Name (optional)" placeholderTextColor="#999" style={inputStyle} value={firstName} onChangeText={setFirstName} />
+
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Last Name (optional)</Text>
+            <TextInput placeholder="Last Name (optional)" placeholderTextColor="#999" style={inputStyle} value={lastName} onChangeText={setLastName} />
+
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Email</Text>
+            <TextInput placeholder="Email" placeholderTextColor="#999" style={inputStyle} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
+
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Student Number</Text>
             <TextInput placeholder="Student Number" placeholderTextColor="#999" style={inputStyle} value={studentNo} onChangeText={setStudentNo} />
+
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Contact No.</Text>
             <TextInput placeholder="Contact No." placeholderTextColor="#999" style={inputStyle} value={contact} onChangeText={setContact} />
+
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Department</Text>
             <TextInput placeholder="Select Department" placeholderTextColor="#999" style={inputStyle} value={department} onChangeText={setDepartment} />
+
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Vehicle Type</Text>
             <TextInput placeholder="Select Vehicle Type" placeholderTextColor="#999" style={inputStyle} value={vehicleType} onChangeText={setVehicleType} />
+
+            <Text style={{ color: '#444', marginBottom: 6, fontWeight: '600' }}>Plate No.</Text>
             <TextInput placeholder="Plate No." placeholderTextColor="#999" style={inputStyle} value={plateNo} onChangeText={setPlateNo} />
           </View>
 

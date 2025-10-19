@@ -11,7 +11,8 @@ export default function Confirm() {
     <SafeAreaView className="flex-1 bg-white px-6">
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <Text className="text-2xl font-bold mt-8">Confirm your details</Text>
-      <View className="mt-6">
+    <View className="mt-6">
+  <Text style={{ marginBottom: 8 }}>Step 4 of 5</Text>
   <Text>Username: {s.username}</Text>
   {s.role ? <Text>Role: {roleMap[String(s.role)] || s.role}</Text> : null}
         <Text>Email: {s.email}</Text>

@@ -12,6 +12,8 @@ import {
   View,
 } from "react-native";
 import { apiFetch, isRole } from "../app/_lib/api";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DeviceEventEmitter } from 'react-native';
 
 const { width } = Dimensions.get("window");
 
@@ -26,6 +28,14 @@ export default function HamburgerMenu() {
   useEffect(() => {
     const loadUserProfile = async () => {
       try {
+        // Try local cache first
+        const cached = await AsyncStorage.getItem('user_profile');
+        if (cached) {
+          setUserProfile(JSON.parse(cached));
+          setLoading(false);
+        }
+
+        // Always attempt a fresh fetch to ensure latest data
         const profile = await apiFetch('/api/settings/profile');
         setUserProfile(profile);
       } catch (error) {
@@ -35,6 +45,20 @@ export default function HamburgerMenu() {
       }
     };
     loadUserProfile();
+
+    // Listen for profile updates emitted by edit screens
+    const listener = DeviceEventEmitter.addListener('ProfileUpdated', async () => {
+      try {
+        const profile = await apiFetch('/api/settings/profile');
+        setUserProfile(profile);
+      } catch (e) {
+        console.warn('Failed to refresh profile on ProfileUpdated event', e);
+      }
+    });
+
+    return () => {
+      listener.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -181,7 +205,7 @@ export default function HamburgerMenu() {
             <TouchableOpacity
               onPress={() => {
                 setMenuVisible(false);
-                router.push('/drawer-navigation/feedback');
+                router.push('/drawer-navigation/feedbackview');
               }}
               style={{ flexDirection: "row", alignItems: "center", marginBottom: 20 }}
             >

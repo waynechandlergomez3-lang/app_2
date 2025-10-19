@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, Button, Alert, ActivityIndicator, FlatList, TouchableOpacity, Linking, TextInput, Image } from 'react-native';
+import { View, Text, StyleSheet, Button, Alert, ActivityIndicator, FlatList, TouchableOpacity, Linking, Image, TextInput, ScrollView } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 // Use expo-camera directly for now. We built a native debug APK so the native module should be
 // available; a static import simplifies behavior and ensures the Camera component is present.
@@ -11,16 +12,23 @@ import { API_BASE, apiFetch, isRole } from '../_lib/api';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system';
+// Note: removed expo-image-manipulator usage to avoid adding native deps in the
+// managed Expo workflow. We use ImagePicker base64 when available and fall
+// back to a robust uri->base64 conversion (uriToDataUri) for content:// URIs.
 import { PrimaryButton, Card, Header } from '../components/ui';
+import QRWebView from '../components/QRWebView';
 
 
 export default function GuardScanScreen() {
-  const [hasPermission, setHasPermission] = React.useState<boolean | null>(null);
+  // We no longer rely on the native expo-camera module. Use manual/token
+  // entry and ImagePicker fallbacks only. Default to permission=true so
+  // the scanner UI is shown without attempting to load native camera.
+  const [hasPermission, setHasPermission] = React.useState<boolean | null>(true);
   const [scanned, setScanned] = React.useState(false);
   const [scanMode, setScanMode] = React.useState<'assign'|'exit'>('assign');
   const [loading, setLoading] = React.useState(false);
+  // camera native module removed; keep only manual/image fallbacks
   const [CameraModule, setCameraModule] = React.useState<any>(null);
-  const [cameraLoading, setCameraLoading] = React.useState<boolean>(false);
   const [showCamera, setShowCamera] = React.useState<boolean>(false);
   const [user, setUser] = React.useState<any>(null);
   const [selectedVehicle, setSelectedVehicle] = React.useState<any>(null);
@@ -31,6 +39,7 @@ export default function GuardScanScreen() {
   const [layouts, setLayouts] = React.useState<any[]>([]);
   const [layoutsLoading, setLayoutsLoading] = React.useState<boolean>(false);
   const [selectedLayoutId, setSelectedLayoutId] = React.useState<number | null>(null);
+  const [layoutSearch, setLayoutSearch] = React.useState<string>('');
   const [confirmVisible, setConfirmVisible] = React.useState(false);
   const [errorDetail, setErrorDetail] = React.useState<string | null>(null);
   const [mountError, setMountError] = React.useState<string | null>(null);
@@ -39,153 +48,152 @@ export default function GuardScanScreen() {
   const lastScanTimeRef = React.useRef<number>(0);
   const [debugLog, setDebugLog] = React.useState<string[]>([]);
   const [showDebugActions, setShowDebugActions] = React.useState<boolean>(false);
+  const [manualToken, setManualToken] = React.useState<string>('');
+  // Prefer using local file URI to avoid holding large base64 strings in RN memory.
+  const [qrImageDataUri, setQrImageDataUri] = React.useState<string | null>(null);
+  const [qrImageUri, setQrImageUri] = React.useState<string | null>(null);
+  const [qrVisible, setQrVisible] = React.useState<boolean>(false);
+
+  // Convert a content/file URI into a data:image/...;base64,... string
+  // Handles Android content:// URIs by copying into cache before reading.
+  const uriToDataUri = React.useCallback(async (uri: string) => {
+    if (!uri) throw new Error('missing uri');
+    try {
+      // If already a data URI, return as-is
+      if (uri.startsWith('data:')) return uri;
+      let source = uri;
+      // Android content URIs sometimes can't be read directly; copy to cache
+      if (source.startsWith('content://')) {
+        const fname = `qrcpy-${Date.now()}.jpg`;
+        const dest = `${FileSystem.cacheDirectory || ''}${fname}`;
+        try {
+          await FileSystem.copyAsync({ from: source, to: dest });
+          source = dest;
+        } catch (e) {
+          // copy failed; try to read original URI directly below which may still work
+          console.warn('[GuardScan] copyAsync failed for content uri, trying direct read', e);
+        }
+      }
+      // If URI is a file path without scheme, ensure FileSystem can read it
+      // Read as base64
+      const b64 = await FileSystem.readAsStringAsync(source, { encoding: FileSystem.EncodingType.Base64 });
+      const isPng = /\.png$/i.test(source);
+      const mime = isPng ? 'image/png' : 'image/jpeg';
+      return `data:${mime};base64,${b64}`;
+    } catch (e:any) {
+      console.warn('[GuardScan] uriToDataUri failed', e);
+      throw e;
+    }
+  }, []);
   const [autoAssignStatus, setAutoAssignStatus] = React.useState<string | null>(null);
   const [autoAssignInProgress, setAutoAssignInProgress] = React.useState<boolean>(false);
   const autoAssignAbortRef = React.useRef<boolean>(false);
   const router = useRouter();
 
-  // Request camera/barcode permissions on-demand. Import expo-camera here
-  // so any async initialization runs outside of the render path.
-  // Only call this in response to user action, never on mount.
-  const requestPermissions = React.useCallback(async () => {
-    // debug trace
-    // eslint-disable-next-line no-console
-    console.warn('[GuardScan] requestPermissions called');
+  // Small helper: set image data then open modal after a short delay to avoid
+  // a race where the WebView/Canvas may be torn down too quickly on first show.
+  const openQrModalWithData = (dataUri: string) => {
+    // fallback path: when only base64 is available
+    setQrImageDataUri(dataUri);
+    setQrImageUri(null);
+    // slight delay before showing the modal reduces first-try crash likelihood
+    setTimeout(() => setQrVisible(true), 140);
+  };
+
+  const openQrModalWithUri = (uri: string) => {
+    // preferred path: pass a local file:// or content:// URI to the WebView so
+    // RN does not need to keep a huge base64 string in memory.
+    setQrImageUri(uri);
+    setQrImageDataUri(null);
+    setTimeout(() => setQrVisible(true), 140);
+  };
+
+  const pickImage = async () => {
     try {
-      setCameraLoading(true);
-      // load module if not already loaded
-      let mod = CameraModule;
-      if (!mod) {
+  const res: any = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.6, base64: true });
+      const asset = (res?.assets && res.assets[0]) || null;
+      const cancelled = !!res?.cancelled || !!res?.canceled || (!asset && !res?.base64);
+      if (cancelled) return;
+      // Prefer using the file URI from the picker to avoid creating base64 in JS
+      const uri = asset?.uri || res?.uri || null;
+      const base64 = asset?.base64 || res?.base64 || null;
+      if (uri) {
         try {
-          // dynamic import - runs only when user asks
-          // eslint-disable-next-line @typescript-eslint/no-var-requires
-          mod = await import('expo-camera');
-          setCameraModule(mod);
-          // eslint-disable-next-line no-console
-          console.warn('[GuardScan] expo-camera module loaded (deferred)');
-        } catch (e) {
-          // eslint-disable-next-line no-console
-          console.warn('[GuardScan] failed to load expo-camera (deferred)', e);
+          // On Android content:// URIs and some file:// URIs cannot be loaded directly by the
+          // WebView img tag. Convert to data URI first so the WebView can read it.
+          if (uri.startsWith('content://') || uri.startsWith('file://')) {
+            const data = await uriToDataUri(uri);
+            openQrModalWithData(data);
+          } else {
+            openQrModalWithUri(uri);
+          }
+        } catch (e:any) {
+          console.warn('[GuardScan] failed to convert uri to dataUri, falling back to uri', e);
+          // try fallback
+          openQrModalWithUri(uri);
         }
+        return;
       }
-
-      // Try to find the permission API in a few possible shapes. Some
-      // builds expose the method at module.requestCameraPermissionsAsync,
-      // others under module.default, or module.Camera. If not found, fall
-      // back to expo-image-picker's requestCameraPermissionsAsync which
-      // also asks camera permission.
-      const Cam = (mod || CameraModule) as any;
-      let fn: any = null;
-      if (Cam && typeof Cam.requestCameraPermissionsAsync === 'function') {
-        fn = Cam.requestCameraPermissionsAsync.bind(Cam);
-        // eslint-disable-next-line no-console
-        console.warn('[GuardScan] using CameraModule.requestCameraPermissionsAsync');
-      } else if (Cam && Cam.default && typeof Cam.default.requestCameraPermissionsAsync === 'function') {
-        fn = Cam.default.requestCameraPermissionsAsync.bind(Cam.default);
-        // eslint-disable-next-line no-console
-        console.warn('[GuardScan] using CameraModule.default.requestCameraPermissionsAsync');
-      } else if (Cam && Cam.Camera && typeof Cam.Camera.requestCameraPermissionsAsync === 'function') {
-        fn = Cam.Camera.requestCameraPermissionsAsync.bind(Cam.Camera);
-        // eslint-disable-next-line no-console
-        console.warn('[GuardScan] using CameraModule.Camera.requestCameraPermissionsAsync');
-      } else if (ImagePicker && typeof ImagePicker.requestCameraPermissionsAsync === 'function') {
-        fn = ImagePicker.requestCameraPermissionsAsync.bind(ImagePicker);
-        // eslint-disable-next-line no-console
-        console.warn('[GuardScan] falling back to ImagePicker.requestCameraPermissionsAsync');
+      if (base64) {
+        const mime = (asset && asset.uri && asset.uri.toLowerCase().endsWith('.png')) ? 'image/png' : 'image/jpeg';
+        const dataUri = `data:${mime};base64,${base64}`;
+        if (dataUri.length > 8 * 1024 * 1024) { Alert.alert('Image too large', 'Selected image is too large to process. Try again with a smaller image.'); return; }
+        openQrModalWithData(dataUri);
+        return;
       }
-
-      if (!fn) {
-        // eslint-disable-next-line no-console
-        console.warn('[GuardScan] no camera permission API available');
-        setHasPermission(false);
-        return false;
-      }
-  const r = await fn();
-      // eslint-disable-next-line no-console
-      console.warn('[GuardScan] requestPermissions result', r);
-      const granted = Boolean(r?.status === 'granted' || r?.granted === true);
-      setHasPermission(granted);
-      // persist debug note about permission result
-      try {
-        const p = { ts: Date.now(), granted };
-        await AsyncStorage.setItem('guardscan_last_perm', JSON.stringify(p));
-      } catch (e) {
-        // ignore
-      }
-      return granted;
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.warn('Camera permission request failed', err);
-      setHasPermission(false);
-      return false;
-    } finally {
-      setCameraLoading(false);
+      Alert.alert('Image read failed', 'Selected image missing data');
+    } catch (e:any) {
+      console.warn('[GuardScan] imagePicker failed', e);
+      Alert.alert('Image pick failed', String(e?.message || e));
     }
-  }, [CameraModule]);
+  };
 
-
-  // Only enable showing the Camera component after mount and after the module
-  // is loaded and permission is granted. We set showCamera inside a useEffect
-  // to ensure the Camera component is mounted outside of the initial render
-  // pass to avoid any promise creation during render.
-  React.useEffect(() => {
-    let t: any = null;
-    const ensureShow = async () => {
-      // small delay to allow module internals to stabilize
-      await new Promise(r => setTimeout(r, 50));
-      try {
-        // if CameraModule exposes a Camera view, attempt to mount it
-        if (!cameraLoading && CameraModule && hasPermission) {
-          setShowCamera(true);
-          // also write a short persisted trace so we can inspect device later
-          try {
-            const entry = `showCamera:true ts=${Date.now()} moduleKeys=${Object.keys(CameraModule).join(',')}`;
-            const file = `${FileSystem.documentDirectory || ''}scanner_errors.log`;
-            try {
-              const info = await FileSystem.getInfoAsync(file);
-              if (info.exists) {
-                const prev = await FileSystem.readAsStringAsync(file).catch(()=>'');
-                await FileSystem.writeAsStringAsync(file, prev + entry + "\n");
-              } else {
-                await FileSystem.writeAsStringAsync(file, entry + "\n");
-              }
-            } catch (e) { /* ignore */ }
-          } catch (e) { /* ignore */ }
-          return;
-        }
-        // if conditions not met, ensure it's hidden
-        setShowCamera(false);
-      } catch (e) {
-        setShowCamera(false);
-        console.warn('[GuardScan] ensureShow error', e);
+  const takePhoto = async () => {
+    try {
+      const p = await ImagePicker.requestCameraPermissionsAsync();
+      if (p?.status && p.status !== 'granted') {
+        Alert.alert('Camera permission', 'Camera permission is required to take a photo. Please enable it in app settings.');
+        return;
       }
-    };
-    // guard against rapid toggles: schedule ensureShow and cancel on deps change
-    t = setTimeout(() => { ensureShow(); }, 0);
-    return () => { if (t) clearTimeout(t); };
-  }, [cameraLoading, CameraModule, hasPermission]);
-
-  // Log module and permission state changes (avoid logging each render)
-  React.useEffect(() => {
-    // eslint-disable-next-line no-console
-    console.warn('[GuardScan] camera state:', { cameraLoading, moduleLoaded: !!CameraModule, hasPermission, showCamera });
-    if (CameraModule) {
-      try {
-        const keys = Object.keys(CameraModule);
-        // eslint-disable-next-line no-console
-        console.warn('[GuardScan] CameraModule keys:', keys.join(', '));
-        // if there's a nested Camera export, show its keys too
-        const nested = (CameraModule as any).Camera || (CameraModule as any).default || null;
-        if (nested) {
-          // eslint-disable-next-line no-console
-          console.warn('[GuardScan] Camera export keys:', Object.keys(nested).join(', '));
+  const res: any = await ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.6, base64: true });
+      const asset = (res?.assets && res.assets[0]) || null;
+      const cancelled = !!res?.cancelled || !!res?.canceled || (!asset && !res?.base64);
+      if (cancelled) return;
+      const uri = asset?.uri || res?.uri || null;
+      const base64 = asset?.base64 || res?.base64 || null;
+      if (uri) {
+        try {
+          if (uri.startsWith('content://') || uri.startsWith('file://')) {
+            const data = await uriToDataUri(uri);
+            openQrModalWithData(data);
+          } else {
+            openQrModalWithUri(uri);
+          }
+        } catch (e:any) {
+          console.warn('[GuardScan] failed to convert uri to dataUri, falling back to uri', e);
+          openQrModalWithUri(uri);
         }
-      } catch (e) {
-        // eslint-disable-next-line no-console
-        console.warn('[GuardScan] failed to inspect CameraModule', e);
+        return;
       }
+      if (base64) {
+        const mime = (asset && asset.uri && asset.uri.toLowerCase().endsWith('.png')) ? 'image/png' : 'image/jpeg';
+        const dataUri = `data:${mime};base64,${base64}`;
+        if (dataUri.length > 8 * 1024 * 1024) { Alert.alert('Image too large', 'Captured image is too large to process.'); return; }
+        openQrModalWithData(dataUri);
+        return;
+      }
+      Alert.alert('Capture failed', 'Captured image missing data');
+    } catch (e:any) {
+      console.warn('[GuardScan] camera capture failed', e);
+      Alert.alert('Camera failed', String(e?.message || e));
     }
-  }, [cameraLoading, CameraModule, hasPermission, showCamera]);
+  };
+
+  // We no longer attempt to dynamically load expo-camera. Manual input and
+  // ImagePicker are used as fallback scanning flows.
+
+
+  // Camera native module removed - no camera-related side-effects.
 
   // Do NOT request permissions automatically during render/mount. Creating
   // promises during render or inside certain client components can trigger
@@ -208,27 +216,16 @@ export default function GuardScanScreen() {
     })();
   }, []);
 
-  // Debug helper: force import expo-camera and surface persisted traces (AsyncStorage/FileSystem)
+  // Debug helper: surface persisted traces (AsyncStorage/FileSystem)
   const debugDump = React.useCallback(async () => {
     try {
       setDebugLog((d) => [...d.slice(-80), `debugDump:start ts=${Date.now()}`]);
-      // attempt to load module even if not previously loaded
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const mod = await import('expo-camera');
-        setCameraModule(mod);
-        setDebugLog((d) => [...d.slice(-80), `debugDump:cameraModuleLoaded keys=${Object.keys(mod).join(',')}`]);
-      } catch (e) {
-        setDebugLog((d) => [...d.slice(-80), `debugDump:cameraImportFailed ${String(e)}`]);
-      }
-
       try {
         const p = await AsyncStorage.getItem('guardscan_last_perm');
         setDebugLog((d) => [...d.slice(-80), `guardscan_last_perm:${String(p)}`]);
       } catch (e) {
         setDebugLog((d) => [...d.slice(-80), `guardscan_last_perm:read_failed`]);
       }
-
       try {
         const file = `${FileSystem.documentDirectory || ''}scanner_errors.log`;
         const info = await FileSystem.getInfoAsync(file);
@@ -242,7 +239,6 @@ export default function GuardScanScreen() {
         setDebugLog((d) => [...d.slice(-80), `scanner_errors.log:read_failed`]);
       }
     } catch (e) {
-      // ignore
       setDebugLog((d) => [...d.slice(-80), `debugDump:failed ${String(e)}`]);
     }
   }, []);
@@ -905,73 +901,16 @@ export default function GuardScanScreen() {
     } finally { setLoading(false); }
   };
 
-  // If permissions are unknown, prompt the user to request camera access.
-  if (hasPermission === null) {
-    return (
-      <View style={styles.center}>
-        <Text style={{ textAlign: 'center', marginBottom: 12 }}>Camera permission is required to use the scanner.</Text>
-        <Button title="Request Camera Permission" onPress={async () => {
-          // Use cameraLoading as the transient requesting indicator and
-          // avoid flipping hasPermission to null again which previously
-          // produced an unbypassable white screen in some builds.
-          try {
-            setCameraLoading(true);
-            const granted = await requestPermissions();
-            if (!granted) setHasPermission(false);
-          } catch (e) {
-            // ensure we surface a denial state instead of leaving the UI blank
-            console.warn('[GuardScan] request button error', e);
-            setHasPermission(false);
-          } finally {
-            setCameraLoading(false);
-          }
-        }} />
-      </View>
-    );
-  }
-
-  // If permissions denied, show fallback UI with clear actions
-  if (hasPermission === false) {
-    return (
-      <View style={styles.center}>
-        <Text style={{textAlign:'center', marginBottom:12}}>Barcode scanner native module not available or camera permission denied.</Text>
-        <Text style={{textAlign:'center', marginBottom:12}}>Please run a native build or an Expo dev client so the native camera module is present.</Text>
-        <View style={{ marginTop: 12 }}>
-          <Button title="Retry Permission" onPress={async () => {
-            try {
-              setCameraLoading(true);
-              const granted = await requestPermissions();
-              if (!granted) setHasPermission(false);
-            } catch (e) {
-              console.warn('[GuardScan] retry permission error', e);
-              setHasPermission(false);
-            } finally {
-              setCameraLoading(false);
-            }
-          }} />
-        </View>
-        <View style={{ marginTop: 12 }}>
-          <Button title="Open App Settings" onPress={() => { Linking.openSettings(); }} />
-        </View>
-      </View>
-    );
-  }
+  // We always show the scanner UI (manual / image picker) since native
+  // camera module is intentionally removed.
 
   // No manual entry UI; rely on native scanner
 
   return (
     <View style={styles.container}>
       <Header title="Guard Scanner" subtitle={`Scan QR to ${scanMode === 'assign' ? 'assign' : 'exit'} parking`} />
-      <View style={{ alignItems: 'flex-end', paddingRight: 8 }}>
-        <TouchableOpacity onPress={() => setShowDebugActions(s => !s)} style={{ padding: 6 }}>
-          <Text style={{ color: '#888', fontSize: 12 }}>{showDebugActions ? 'Hide debug' : 'Show debug'}</Text>
-        </TouchableOpacity>
-      </View>
-      {showDebugActions ? (
-        <View style={{ paddingHorizontal: 12 }}>
-          <Button title="Dump scanner traces" onPress={() => { debugDump(); }} />
-        </View>
-      ) : null}
+      {/* debug UI removed */}
+      {/* debug actions hidden */}
       <View style={{ flexDirection: 'row', justifyContent: 'center', paddingVertical: 6 }}>
         <TouchableOpacity onPress={() => setScanMode('assign')} style={{ padding: 8, backgroundColor: scanMode === 'assign' ? '#C34C4D' : '#eee', borderRadius: 6, marginRight: 8 }}>
           <Text style={{ color: scanMode === 'assign' ? '#fff' : '#333' }}>Assign</Text>
@@ -982,77 +921,41 @@ export default function GuardScanScreen() {
       </View>
       {!scanned && (
         <View style={styles.scanner}>
-          {/* Render the BarCodeScanner if the native module is present. Prefer using a JSX component
-              variable instead of passing a module object to React.createElement which causes
-              the "type is invalid" runtime error when the module namespace is used. */}
-          {(() => {
-            // Render expo-camera's Camera and use its built-in barcode scanning.
-            // onBarcodeScanned is the prop name used by expo-camera for SDK 51+.
-            try {
-              // trace camera rendering attempts
-              // eslint-disable-next-line no-console
-              console.warn('[GuardScan] attempting to resolve Camera component, hasPermission=', hasPermission, 'cameraLoading=', cameraLoading, 'moduleLoaded=', !!CameraModule);
-              // Resolve the actual Camera component export shape from the dynamically
-              // imported module. Some builds expose the component as the module default,
-              // others as a `.Camera` property or nested.
-              const Imported: any = CameraModule as any;
-              if (cameraLoading) {
+          {/* Simple scanner: prefer native Camera when available, otherwise show manual input fallback */}
+          {showCamera && CameraModule && ((CameraModule as any).Camera || (CameraModule as any).default?.Camera) ? (
+            (() => {
+              const Cam = (CameraModule as any).Camera || (CameraModule as any).default?.Camera || (CameraModule as any);
+              // Render the Camera component from the loaded module. If it doesn't support the onBarCodeScanned prop
+              // the component will degrade gracefully and the user can use the manual input below.
+              try {
                 return (
-                  <View style={{ padding: 12 }}>
-                    <Text>Loading camera module…</Text>
-                  </View>
+                  <Cam
+                    style={{ flex: 1 }}
+                    onBarCodeScanned={(ev: any) => { try { handleBarCodeScanned({ data: String(ev?.data || ev) }); } catch (e) { /* ignore */ } }}
+                    barCodeScannerSettings={{}}
+                    ratio="16:9"
+                  />
                 );
+              } catch (e) {
+                // If rendering fails, fall back to manual input UI below
+                return null;
               }
-              if (!Imported) {
-                return (
-                  <View style={{ padding: 12 }}>
-                    <Text>Camera component not available. Ensure `expo-camera` is installed and the app was rebuilt.</Text>
-                  </View>
-                );
-              }
-              const tryKeys = ['Camera', 'camera', 'default', 'Default', 'ExpoCamera'];
-              let Candidate: any = null;
-              // direct function (best case)
-              if (typeof Imported === 'function') Candidate = Imported;
-              // check common keys
-              if (!Candidate && Imported && typeof Imported === 'object') {
-                for (const k of tryKeys) {
-                  if (typeof Imported[k] === 'function') { Candidate = Imported[k]; break; }
-                }
-                // if still not found, search values for a function-looking component
-                if (!Candidate) {
-                  for (const v of Object.values(Imported)) {
-                    if (typeof v === 'function') { Candidate = v; break; }
-                  }
-                }
-              }
-              if (!Candidate) {
-                const available = Imported && typeof Imported === 'object' ? Object.keys(Imported).join(', ') : String(typeof Imported);
-                // eslint-disable-next-line no-console
-                console.warn('[GuardScan] Camera exports available:', available);
-                return (
-                  <View style={{ padding: 12 }}>
-                    <Text>Camera component not available. Ensure `expo-camera` is installed and the app was rebuilt.</Text>
-                    <Text style={{ marginTop: 8, fontSize: 12, color: '#666' }}>Detected exports: {available}</Text>
-                  </View>
-                );
-              }
-              const CameraComp: any = Candidate;
-              // Provide both handler prop names (onBarCodeScanned and onBarcodeScanned)
-              // to support different expo-camera versions.
-              const cameraProps: any = {
-                style: { flex: 1 },
-                type: 'back',
-                // provide both handler prop names (some builds expect different casing)
-                onBarcodeScanned: scanned ? undefined : handleBarCodeScanned,
-                onBarCodeScanned: scanned ? undefined : handleBarCodeScanned,
-                barcodeScannerSettings: {}
-              };
-              return <CameraComp {...cameraProps} />;
-            } catch (e) {
-              return <Text>Camera component not available. Ensure `expo-camera` is installed and the app was rebuilt.</Text>;
-            }
-          })()}
+            })()
+          ) : (
+            <View style={{ padding: 12, alignItems: 'center' }}>
+              <Text style={{ marginBottom: 8 }}>Camera not available — pick or capture a photo to scan.</Text>
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: 8 }}>
+                <TouchableOpacity onPress={pickImage} style={{ padding: 10, borderRadius: 8, backgroundColor: '#eee', marginRight: 12 }} accessibilityLabel="Pick photo">
+                  <Ionicons name="images-outline" size={26} color="#333" />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={takePhoto} style={{ padding: 10, borderRadius: 8, backgroundColor: '#eee' }} accessibilityLabel="Take photo">
+                  <Ionicons name="camera-outline" size={26} color="#333" />
+                </TouchableOpacity>
+              </View>
+              <View style={{ height: 12 }} />
+              <Button title="Open App Settings" onPress={() => { Linking.openSettings(); }} />
+            </View>
+          )}
         </View>
       )}
       {loading && (
@@ -1111,56 +1014,90 @@ export default function GuardScanScreen() {
       {user && scanned && !showVehiclePicker && layouts && layouts.length > 0 && !selectedLayoutId && (
         <View style={{ marginVertical: 8 }}>
           <Text style={{ fontWeight: '700', marginBottom: 6 }}>Choose a parking layout</Text>
-          {layouts.map(l => (
-            <View key={l.id} style={{ padding: 8, backgroundColor: '#fff', marginBottom: 6, borderRadius: 6 }}>
-              <TouchableOpacity onPress={() => selectLayout(l.id)}>
-                <Text>{l.name} ({(l.parking_slots || []).length} slots)</Text>
-              </TouchableOpacity>
-              <View style={{ flexDirection: 'row', marginTop: 6 }}>
-                <Button title="View layout" onPress={() => router.push({ pathname: '/parking-assignment/[id]', params: { id: String(l.id) } } as any)} />
-                <View style={{ width: 8 }} />
-                <Button title="Select" onPress={() => selectLayout(l.id)} />
+          <TextInput placeholder="Search layouts" value={layoutSearch} onChangeText={setLayoutSearch} style={{ borderWidth: 1, borderColor: '#ddd', padding: 8, borderRadius: 6, marginBottom: 8 }} />
+          <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ paddingBottom: 8 }}>
+            {(layouts || []).filter((l:any) => !layoutSearch || String(l.name || '').toLowerCase().includes(layoutSearch.toLowerCase())).map((l:any) => (
+              <View key={l.id} style={{ padding: 8, backgroundColor: '#fff', marginBottom: 6, borderRadius: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <TouchableOpacity onPress={() => selectLayout(l.id)} style={{ flex: 1 }}>
+                  <Text>{l.name} ({(l.parking_slots || []).length} slots)</Text>
+                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', marginLeft: 8 }}>
+                  <TouchableOpacity onPress={() => router.push({ pathname: '/parking-assignment/[id]', params: { id: String(l.id) } } as any)} style={{ padding: 8 }} accessibilityLabel={`View ${l.name}`}>
+                    <Ionicons name="eye-outline" size={20} color="#333" />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => selectLayout(l.id)} style={{ padding: 8 }} accessibilityLabel={`Select ${l.name}`}>
+                    <Ionicons name="checkmark-outline" size={20} color="#0a84ff" />
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
-          ))}
+            ))}
+          </ScrollView>
         </View>
       )}
       {user && slots.length === 0 && !loading && (
         <View style={{ marginVertical: 8 }}>
           <Text style={{ marginBottom: 8 }}>No candidate slots found.</Text>
-          <Button title="Find Slots" onPress={refreshSlots} />
         </View>
       )}
       {slots.length > 0 && (
         <View style={styles.list}>
           <Text style={styles.title}>Available slots ({slots.length})</Text>
           <View style={{ flexDirection: 'row', marginBottom: 6 }}>
-            <Button title="View layout" onPress={() => { if (lastLayoutId) router.push({ pathname: '/parking-assignment/[id]', params: { id: String(lastLayoutId) } } as any); else Alert.alert('No layout', 'No layout selected'); }} />
+            <TouchableOpacity onPress={() => { if (lastLayoutId) router.push({ pathname: '/parking-assignment/[id]', params: { id: String(lastLayoutId) } } as any); else Alert.alert('No layout', 'No layout selected'); }} style={{ padding: 8 }}>
+              <Ionicons name="layers-outline" size={20} color="#333" />
+            </TouchableOpacity>
             <View style={{ width: 8 }} />
-            {autoAssignInProgress ? <Button title="Cancel auto-assign" onPress={() => { autoAssignAbortRef.current = true; setAutoAssignStatus('Cancelling'); }} /> : null}
+            {autoAssignInProgress ? <TouchableOpacity onPress={() => { autoAssignAbortRef.current = true; setAutoAssignStatus('Cancelling'); }} style={{ padding: 8 }}><Ionicons name="close-outline" size={20} color="#c33" /></TouchableOpacity> : null}
           </View>
           <FlatList data={slots} keyExtractor={(i:any)=>String(i.id)} renderItem={({item})=> (
-            <TouchableOpacity onPress={()=>{ setSelectedSlot(item); assignToSlot(item); }} style={[styles.slot, selectedSlot?.id===item.id?{backgroundColor:'#cde'}:null]}>
-              <Text>#{item.space_number} - {item.space_type} - {item.space_status}</Text>
-            </TouchableOpacity>
+            <View style={[styles.slot, selectedSlot?.id===item.id?{backgroundColor:'#cde'}:null]}>
+              <TouchableOpacity onPress={()=>{ setSelectedSlot(item); }} style={{ flex: 1 }}>
+                <Text>#{item.space_number} - {item.space_type} - {item.space_status}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => assignToSlot(item)} style={{ padding: 8 }} accessibilityLabel={`Assign slot ${item.space_number}`}>
+                <Ionicons name="checkmark-circle-outline" size={22} color="#0a84ff" />
+              </TouchableOpacity>
+            </View>
           )} />
           {slots.length === 1 && !loading && (
             // auto-assign the single candidate after a short pause so guard can confirm
-            <Button title="Auto-assign this slot" onPress={() => assignToSlot(slots[0])} />
+            <TouchableOpacity onPress={() => assignToSlot(slots[0])} style={{ padding: 10, alignItems: 'center' }}>
+              <Ionicons name="rocket-outline" size={20} color="#0a84ff" />
+            </TouchableOpacity>
           )}
-          <Button title="Assign Selected Slot" onPress={assignSelected} />
         </View>
       )}
       {scanned && !loading && (
         <Button title="Scan Again" onPress={()=>{ setScanned(false); setUser(null); setSlots([]); setSelectedSlot(null); }} />
       )}
-      {/* Debug panel - shows recent debug entries to help diagnose server responses */}
-      <View style={styles.debugPanel}>
-        <Text style={{ fontWeight: '600' }}>Debug</Text>
-        {debugLog.slice().reverse().map((l, idx) => (
-          <Text key={idx} style={{ fontSize: 11 }}>{l}</Text>
-        ))}
-      </View>
+      {/* Debug panel removed */}
+      {/* QR decoder modal im- uses a WebView to decode QR from a photo (jsQR) */}
+      <QRWebView
+        visible={qrVisible}
+        imageDataUri={qrImageDataUri || undefined}
+        imageUri={qrImageUri || undefined}
+        onClose={() => { setQrVisible(false); /* keep image state until WebView reports done */ }}
+        onResult={(res) => {
+          // The WebView posts { type: 'result', payload: { data } } and a final { type: 'done' }
+          if (res && (res as any).type === 'done') {
+            // cleanup after WebView signals it's safe
+            setQrImageDataUri(null);
+            setQrImageUri(null);
+            return;
+          }
+          const { data, error } = res as any;
+          // hide the modal immediately for UX responsiveness
+          setQrVisible(false);
+          if (data) {
+            try { handleBarCodeScanned({ data: String(data) }); } catch (e) { console.warn('[GuardScan] handleBarCodeScanned error', e); }
+            // allow small delay then clear any leftover image state
+            setTimeout(() => { setQrImageDataUri(null); setQrImageUri(null); }, 400);
+            return;
+          }
+          Alert.alert('Decode failed', String(error || 'No QR found'));
+          // keep image for debug; caller can re-open if needed
+        }}
+      />
     </View>
   );
 }

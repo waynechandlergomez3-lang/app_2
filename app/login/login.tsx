@@ -24,6 +24,9 @@ export default function Index() {
 
 
   const handleLogin = async () => {
+    // Dev-only quick check: ensure onPress hits this handler
+  
+
     if (!email || !password) {
       Alert.alert('Missing credentials', 'Please enter your email and password.');
       return;
@@ -41,6 +44,27 @@ export default function Index() {
       // Fetch profile to determine role and redirect appropriately
       try {
         const profile = await apiFetch('/api/settings/profile');
+
+        // Block admin users (role id 6 or role name 'Admin') from using the mobile app
+        if (isRole(profile, 'Admin') || isRole(profile, 6)) {
+          // Remove token and any stored name so the app doesn't keep a session
+          try {
+            await AsyncStorage.removeItem('auth_token');
+            await AsyncStorage.removeItem('auth_name');
+          } catch (e) {
+            // ignore removal errors
+            console.warn('Failed to remove auth after admin-block check', e);
+          }
+
+          Alert.alert(
+            'Access denied',
+            'Admin accounts cannot use the mobile app. If you need admin access, please use the web admin portal or contact your system administrator.'
+          );
+
+          setLoading(false);
+          return; // prevent navigation into the app
+        }
+
         if (isRole(profile, 'Guard') || isRole(profile, 7)) {
           router.replace('/guard/home');
         } else {
