@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 
-export default function Index() {
+export default function Home() {
   const navigation = useNavigation();
 
   return (
@@ -14,7 +14,7 @@ export default function Index() {
       />
 
       <Text className="text-white text-3xl font-bold absolute top-20 mt-15 pt-5">
-        Available Parkings
+        Available Parkings 
       </Text>
 
       <ScrollView
